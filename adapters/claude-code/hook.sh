@@ -65,17 +65,26 @@ m = str(ev.get("message", "") or "").replace("\n", " ").strip()
 kind = "permission" if t == "permission_prompt" else "question"
 print(kind)
 print(m[:200])
+print(t if t.replace("_", "").isalnum() and t.islower() and len(t) <= 64 else "")
 ' 2>/dev/null)"
     kind="$(printf '%s\n' "$parsed" | sed -n 1p)"
     text="$(printf '%s\n' "$parsed" | sed -n 2p)"
+    ntype="$(printf '%s\n' "$parsed" | sed -n 3p)"
     [ -n "$kind" ] || kind="question"
+    if [ -n "$ntype" ] && "$clawee" sessions signal --help 2>&1 | grep -q -e '--notification-type'; then
+      flag="--notification-type"
+    else
+      ntype=""
+    fi
     ;;
   *)
     exit 0
     ;;
 esac
 
-if [ -n "$text" ]; then
+if [ -n "${ntype:-}" ]; then
+  "$clawee" sessions signal "$flag" "$ntype" "/$sid" "$kind" ${text:+"$text"} >/dev/null 2>&1 || true
+elif [ -n "$text" ]; then
   "$clawee" sessions signal "/$sid" "$kind" "$text" >/dev/null 2>&1 || true
 else
   "$clawee" sessions signal "/$sid" "$kind" >/dev/null 2>&1 || true
