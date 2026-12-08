@@ -188,9 +188,17 @@ below); every other message stays in the person's inbox, which an adapter
 never routes to the model.
 
 **Wake order.** claweed offers a waiting message to a harness in this order,
-and the first path that takes it wins: ACP, then push (a watcher), then pty,
-then pull (the model's own `message_inbox` or the turn hook). A message waits
-for pty only while it is `queued` with no `via` on any receipt.
+and the first path that takes it wins: ACP, then confirmed push, then pty,
+then pull (the model's own `message_inbox` or the turn hook). An event sent to
+a watcher is not a delivery and the message stays `queued`; a push counts only
+when the same receiver calls `message.ack` after the event, and the `acked`
+receipt then says `via: push`. A message waits for pty only while it is
+`queued` with no `via` on any receipt.
+
+**Channel events.** A harness that consumes channel events must ack each event
+on receipt, or declare no `pty_prompt`; otherwise claweed may also write the
+message into the pty and the harness gets it twice. Claude Code drops channel
+events and does not ack, so its messages go by pty.
 
 **Pty delivery.** For a harness that is not ACP, claweed writes the message
 into the harness's terminal. **Only claweed writes**: never an adapter, a loop
