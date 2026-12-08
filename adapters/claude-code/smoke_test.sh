@@ -25,13 +25,13 @@ printf '{"notification_type":"permission_prompt","message":"x"}' | sh "$here/hoo
 [ ! -s "$FAKE_CLAWEE_LOG" ] || fail "hook signalled without CLAWEE_SID"
 
 export CLAWEE_SID=abcdef0123456789abcdef0123456789
-printf '{"notification_type":"permission_prompt","message":"Allow rm -rf ./dist?"}' | sh "$here/hook.sh" Notification
+printf '{"notification_type":"permission_prompt","message":"Allow deleting ./dist?"}' | sh "$here/hook.sh" Notification
 printf '{"notification_type":"idle_prompt","message":"Claude is waiting for your input"}' | sh "$here/hook.sh" Notification
 printf '{"stop_hook_active":false}' | sh "$here/hook.sh" Stop
 printf 'not json' | sh "$here/hook.sh" Notification
 printf '{}' | sh "$here/hook.sh" PreToolUse
 
-want="sessions signal /$CLAWEE_SID permission Allow rm -rf ./dist?
+want="sessions signal /$CLAWEE_SID permission Allow deleting ./dist?
 sessions signal /$CLAWEE_SID question Claude is waiting for your input
 sessions signal /$CLAWEE_SID done
 sessions signal /$CLAWEE_SID question"

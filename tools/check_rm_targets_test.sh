@@ -20,5 +20,8 @@ try 1 'true && rm -rf "$HOME/.clawee"'
 try 1 'true; rm -Rf "$HOME/.clawee"'
 try 1 'ls | rm --recursive "$HOME/.clawee"'
 try 1 'rm -rf "$tmp/../x"'
+try 1 'printf x; rm -rf "$HOME/.clawee"'
+try 1 'want=1 rm -rf "$HOME"'
+try 1 '/bin/rm -rf "$HOME"'
 [ "$status" = 0 ] && echo "ok   check rm targets mutants"
 exit $status
