@@ -136,8 +136,9 @@ with `read-only, taken by <device>` when the agent no longer holds the role;
 ## 5. Messages
 
 A **message** is directed: one sender, one endpoint, an inbox with receipts.
-It reaches a model through the harness's own interface, never by typing into
-the terminal. The envelope, the addresses, the classes and the policy are
+It reaches a model through the harness's own interface. No adapter, loop or
+Claudee ever types a message into the terminal; claweed's gated pty write,
+below, is the one exception. The envelope, the addresses, the classes and the policy are
 core's (`protocol/message.go`, and the **Messages** entry of core's
 `AGENTS.md`); this section is what an adapter installs.
 
@@ -181,8 +182,84 @@ a message the person handed to the harness (once, to that thread), or a send
 the person confirmed on the card clawee draws outside the terminal. Anything
 else the harness sends is a draft, or an agent message; claweed decides from
 the caller's terminal and the person's keypress, never from what the model or
-an adapter says. An adapter never claims a class, never confirms a draft,
-and never routes a person's inbox to the model.
+an adapter says. An adapter never claims a class and never confirms a draft.
+In a person's session only `notify` messages reach the model (by the paths
+below); every other message stays in the person's inbox, which an adapter
+never routes to the model.
+
+**Wake order.** claweed offers a waiting message to a harness in this order,
+and the first path that takes it wins: ACP, then push (a watcher), then pty,
+then pull (the model's own `message_inbox` or the turn hook). A message waits
+for pty only while it is `queued` with no `via` on any receipt.
+
+**Pty delivery.** For a harness that is not ACP, claweed writes the message
+into the harness's terminal. **Only claweed writes**: never an adapter, a loop
+or Claudee. It writes only when every gate holds, and nothing is written
+otherwise (the message stays on pull):
+
+- the session is live and its `pty_deliver.json` is not `off`;
+- the holder is new enough to guard the write (claweed `v0.4.21` or later);
+- a harness report is in force, so claweed knows the foreground process the
+  adapter's `clawee sessions harness` report was bound to (§8). **The
+  harness-running check:** at write time the holder verifies that process is
+  still the terminal's foreground, with the same start time, is not the
+  session's shell, and that nothing was typed on stdin within the hold;
+- the harness declared a prompt (below);
+- attention is `idle` or `done`, or Claude Code's idle prompt (a `question`
+  signalled with `notification_type` `idle_prompt`), read fresh and newer than
+  the session's last write;
+- the writer has not typed for 10 seconds.
+
+**Declaration.** An adapter whose harness accepts a bracketed paste and Enter
+as submit installs the file `<user clawee dir>/pty-prompt/<harness>.json`
+(`~/.clawee/pty-prompt/` in production) containing exactly
+
+```
+{"paste":"bracketed","submit":"enter"}
+```
+
+Any other content is no declaration. Without one claweed never writes to that
+harness. Claude Code declares it (`adapters/claude-code/pty-prompt.sh`, run by
+`install.sh`); Codex, Grok and the example declare none: their paste and
+submit behaviour is unverified, and they have no turn hook to confirm a turn.
+
+**The frame.** Waiting messages go in arrival order as one bracketed paste
+followed by the submit key (`\r`). Each message is
+
+```
+[clawee message <id> from <sender address> re <ref>]
+<body>
+```
+
+(` re <ref>` only when the message has a ref). The body has control bytes,
+ESC, CR, DEL and C1 characters removed (newline and tab stay), and a body
+starting with `/` gets one leading space. Messages are joined by a blank line
+up to 16 KiB per paste; the rest go at the next idle. For one message `m1`
+from `/alice` with body `hi`, the bytes written are
+
+```
+ESC[200~[clawee message m1 from /alice]\nhiESC[201~\r
+```
+
+(`ESC` is byte 0x1b, `\n` and `\r` are single bytes, nothing else is added). A message whose own frame is over 16 KiB is
+written as a pointer frame instead: the same head line, then
+`this message is too large to paste; read it with message_inbox`; the message
+stays whole on pull.
+
+**The turn signal.** A write puts the batch in flight: it is hidden from
+`message inbox` and watchers until the turn is confirmed. The confirmation is
+the session's own first `clawee message inbox --pending --format prompt` call
+after the write (Claude Code's `UserPromptSubmit` hook), or `working`,
+`permission` or a real `question` attention newer than the write. An adapter
+with a turn hook **must keep that call first in the hook**, before anything
+else, and must not skip or reorder it. With no confirmation within 5 seconds
+claweed sends the submit key once more if no prompt is open, then returns the
+message to pull.
+
+**Notification type.** The Claude Code hook passes the Notification's
+`notification_type` to `clawee sessions signal` with `--notification-type
+<type>`, only when the installed cli lists that flag in `clawee sessions signal
+--help`; otherwise it sends what older clis accept.
 
 **Best-effort.** Every hook here, like §3's, exits 0 whatever happens: no
 `CLAWEE_SID`, no `clawee`, an older cli without `message`, a refused or
