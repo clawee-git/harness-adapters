@@ -275,8 +275,15 @@ printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/ha
 [ $(( $(date +%s) - start )) -lt 10 ] || fail "hook waited on a hung cli"
 [ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID question m" ] || fail "hook with a hung cli sent: $(cat "$FAKE_CLAWEE_LOG")"
 
+printf '#!/bin/sh\ncase "$*" in *--help) sleep 30 & echo $! > "$FAKE_CHILD_PID"; wait ;; esac\n' > "$tmp/hang/clawee"
+export FAKE_CHILD_PID="$tmp/child.pid"
+printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/hang/clawee" sh "$here/hook.sh" Notification 2>"$tmp/hook.err" || fail "hook failed with a hung wrapper cli"
+[ ! -s "$tmp/hook.err" ] || fail "hook printed on stderr: $(cat "$tmp/hook.err")"
+sleep 1
+! kill -0 "$(cat "$FAKE_CHILD_PID")" 2>/dev/null || fail "probe's child survived the hook"
+
 pdir="$HOME/.clawee/pty-prompt"
-rm -rf "$HOME/.clawee"
+rm -rf "$tmp/home/.clawee"
 sh "$here/install.sh" >/dev/null || fail "install for the pty declaration failed"
 [ "$(cat "$pdir/claude-code.json")" = '{"paste":"bracketed","submit":"enter"}' ] || fail "install did not write the pty-prompt declaration"
 sh "$here/install.sh" >/dev/null || fail "second install failed"
@@ -286,7 +293,7 @@ sh "$here/uninstall.sh" >/dev/null || fail "uninstall for the pty declaration fa
 printf '{"paste":"other"}\n' > "$pdir/claude-code.json"
 sh "$here/uninstall.sh" >/dev/null || fail "uninstall over a foreign declaration failed"
 [ -f "$pdir/claude-code.json" ] || fail "uninstall removed a declaration it did not write"
-rm -rf "$HOME/.clawee"
+rm -rf "$tmp/home/.clawee"
 
 if [ -n "${CLAUDE_VALIDATE_BIN:-}" ]; then
   "$CLAUDE_VALIDATE_BIN" plugin validate "$here" >/dev/null || fail "claude plugin validate refused the plugin"

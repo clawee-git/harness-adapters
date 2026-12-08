@@ -7,15 +7,19 @@ command -v "$clawee" >/dev/null 2>&1 || exit 0
 
 lists_flag() {
   helpout="$(mktemp 2>/dev/null)" || return 1
+  set -m
   "$clawee" sessions signal --help >"$helpout" 2>&1 </dev/null &
   probe=$!
+  set +m
   n=0
   while kill -0 "$probe" 2>/dev/null && [ "$n" -lt 30 ]; do
     sleep 0.1
     n=$((n + 1))
   done
   if kill -0 "$probe" 2>/dev/null; then
+    kill -- "-$probe" 2>/dev/null
     kill "$probe" 2>/dev/null
+    wait "$probe" 2>/dev/null
     rm -f "$helpout"
     return 1
   fi
@@ -91,7 +95,7 @@ print(t if t.replace("_", "").isalnum() and t.islower() and len(t) <= 64 else ""
     text="$(printf '%s\n' "$parsed" | sed -n 2p)"
     ntype="$(printf '%s\n' "$parsed" | sed -n 3p)"
     [ -n "$kind" ] || kind="question"
-    if [ -n "$ntype" ] && lists_flag; then
+    if [ -n "$ntype" ] && lists_flag 2>/dev/null; then
       flag="--notification-type"
     else
       ntype=""
