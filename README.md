@@ -74,3 +74,11 @@ Codex and Grok report their conversation for crash resume through
 ## Licence
 
 MIT — see `LICENSE`.
+
+## Pty delivery
+
+For a harness that is not ACP, claweed pastes a waiting message into the
+terminal under the gates in `CONTRACT.md` §5 (wake order ACP, push, pty, pull;
+only claweed writes; `notify` only in a person's session). A harness takes part
+by installing `~/.clawee/pty-prompt/<harness>.json`; Claude Code does, the
+other adapters declare none until their paste and submit are verified.
