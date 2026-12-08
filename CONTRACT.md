@@ -212,7 +212,7 @@ otherwise (the message stays on pull):
 
 **Declaration.** An adapter whose harness accepts a bracketed paste and Enter
 as submit installs the file `<user clawee dir>/pty-prompt/<harness>.json`
-(`~/.clawee/pty-prompt/` in production) containing exactly
+(`~/.clawee/pty-prompt/` in production, `~/.clawee/beta/pty-prompt/` on the beta channel, and under the moved root where a site `user_dirs` file moves the user's clawee root) containing exactly
 
 ```
 {"paste":"bracketed","submit":"enter"}
@@ -232,7 +232,8 @@ followed by the submit key (`\r`). Each message is
 ```
 
 (` re <ref>` only when the message has a ref). The body has control bytes,
-ESC, CR, DEL and C1 characters removed (newline and tab stay), and a body
+ESC, CR, DEL, C1 characters and U+FFFD removed (newline and tab stay), and the
+head line's id, sender address and ref are sanitized the same way, and a body
 starting with `/` gets one leading space. Messages are joined by a blank line
 up to 16 KiB per paste; the rest go at the next idle. For one message `m1`
 from `/alice` with body `hi`, the bytes written are

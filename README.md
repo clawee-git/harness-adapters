@@ -80,5 +80,5 @@ MIT — see `LICENSE`.
 For a harness that is not ACP, claweed pastes a waiting message into the
 terminal under the gates in `CONTRACT.md` §5 (wake order ACP, push, pty, pull;
 only claweed writes; `notify` only in a person's session). A harness takes part
-by installing `~/.clawee/pty-prompt/<harness>.json`; Claude Code does, the
+by installing `~/.clawee/pty-prompt/<harness>.json` (`~/.clawee/beta/pty-prompt/` on beta, or under the root a site `user_dirs` file moves it to; set `CLAWEE_PTY_PROMPT_DIR` for any of those); Claude Code does, the
 other adapters declare none until their paste and submit are verified.
