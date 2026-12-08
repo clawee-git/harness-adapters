@@ -101,4 +101,14 @@ sh "$here/install.sh" >/dev/null || fail "install under GROK_HOME exited non-zer
 [ ! -e "$file" ] || fail "install wrote HOME/.grok with GROK_HOME set"
 sh "$here/uninstall.sh" >/dev/null || fail "uninstall under GROK_HOME exited non-zero"
 [ ! -e "$GROK_HOME/hooks/clawee.json" ] || fail "uninstall under GROK_HOME left the file"
+pdecl="$HOME/.clawee/pty-prompt/grok.json"
+rm -rf "$HOME/.clawee"
+sh "$here/install.sh" >/dev/null 2>&1 || true
+[ ! -e "$HOME/.clawee/pty-prompt" ] || fail_pty=1
+[ -z "${fail_pty:-}" ] || { echo "FAIL: install wrote a pty-prompt declaration" >&2; exit 1; }
+mkdir -p "$HOME/.clawee/pty-prompt"
+printf 'keep\n' > "$pdecl"
+sh "$here/uninstall.sh" >/dev/null 2>&1 || true
+[ "$(cat "$pdecl")" = keep ] || { echo "FAIL: uninstall touched an existing pty-prompt declaration" >&2; exit 1; }
+rm -rf "$HOME/.clawee"
 echo "grok adapter: ok"
