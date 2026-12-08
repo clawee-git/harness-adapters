@@ -266,6 +266,15 @@ printf 'usage: clawee sessions signal <session> <kind> [text]\n' > "$helpfile"
 printf '{"notification_type":"idle_prompt","message":"Claude is waiting for your input"}' | FAKE_CLAWEE_HELP="$helpfile" sh "$here/hook.sh" Notification
 [ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID question Claude is waiting for your input" ] || fail "hook sent the flag to a cli that does not list it"
 
+mkdir -p "$tmp/hang"
+printf '#!/bin/sh\ncase "$*" in *--help) exec sleep 30 ;; esac\nprintf "%%s\\n" "$*" >> "$FAKE_CLAWEE_LOG"\n' > "$tmp/hang/clawee"
+chmod +x "$tmp/hang/clawee"
+: > "$FAKE_CLAWEE_LOG"
+start=$(date +%s)
+printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/hang/clawee" sh "$here/hook.sh" Notification || fail "hook failed with a hung cli"
+[ $(( $(date +%s) - start )) -lt 10 ] || fail "hook waited on a hung cli"
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID question m" ] || fail "hook with a hung cli sent: $(cat "$FAKE_CLAWEE_LOG")"
+
 pdir="$HOME/.clawee/pty-prompt"
 rm -rf "$HOME/.clawee"
 sh "$here/install.sh" >/dev/null || fail "install for the pty declaration failed"
