@@ -277,10 +277,14 @@ printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/ha
 
 printf '#!/bin/sh\ncase "$*" in *--help) sleep 30 & echo $! > "$FAKE_CHILD_PID"; wait ;; esac\n' > "$tmp/hang/clawee"
 export FAKE_CHILD_PID="$tmp/child.pid"
-printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/hang/clawee" sh "$here/hook.sh" Notification 2>"$tmp/hook.err" || fail "hook failed with a hung wrapper cli"
-[ ! -s "$tmp/hook.err" ] || fail "hook printed on stderr: $(cat "$tmp/hook.err")"
-sleep 1
-! kill -0 "$(cat "$FAKE_CHILD_PID")" 2>/dev/null || fail "probe's child survived the hook"
+for shell in sh /bin/sh /bin/dash /bin/bash; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  rm -f "$FAKE_CHILD_PID"
+  printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/hang/clawee" "$shell" "$here/hook.sh" Notification 2>"$tmp/hook.err" || fail "hook failed with a hung wrapper cli under $shell"
+  [ ! -s "$tmp/hook.err" ] || fail "hook printed on stderr under $shell: $(cat "$tmp/hook.err")"
+  sleep 1
+  ! kill -0 "$(cat "$FAKE_CHILD_PID")" 2>/dev/null || fail "probe's child survived the hook under $shell"
+done
 
 pdir="$HOME/.clawee/pty-prompt"
 rm -rf "$tmp/home/.clawee"

@@ -7,10 +7,8 @@ command -v "$clawee" >/dev/null 2>&1 || exit 0
 
 lists_flag() {
   helpout="$(mktemp 2>/dev/null)" || return 1
-  set -m
-  "$clawee" sessions signal --help >"$helpout" 2>&1 </dev/null &
+  python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$clawee" sessions signal --help >"$helpout" 2>&1 </dev/null &
   probe=$!
-  set +m
   n=0
   while kill -0 "$probe" 2>/dev/null && [ "$n" -lt 30 ]; do
     sleep 0.1
