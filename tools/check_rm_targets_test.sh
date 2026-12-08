@@ -23,5 +23,9 @@ try 1 'rm -rf "$tmp/../x"'
 try 1 'printf x; rm -rf "$HOME/.clawee"'
 try 1 'want=1 rm -rf "$HOME"'
 try 1 '/bin/rm -rf "$HOME"'
+try 1 '\rm -rf "$HOME"'
+try 1 '"rm" -rf "$HOME"'
+try 1 "'rm' -rf \"\$HOME\""
+try 0 'rm -rf "$tmp"'
 [ "$status" = 0 ] && echo "ok   check rm targets mutants"
 exit $status
