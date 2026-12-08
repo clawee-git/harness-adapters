@@ -27,5 +27,14 @@ try 1 '\rm -rf "$HOME"'
 try 1 '"rm" -rf "$HOME"'
 try 1 "'rm' -rf \"\$HOME\""
 try 0 'rm -rf "$tmp"'
+try 1 'rm -rf "$tmp" "$HOME"'
+try 1 'rm -rf "$tmp" $HOME'
+try 1 'rm -rf "$tmp"/ "$HOME"'
+try 1 'rm -rf "$tmp"; rm -rf "$HOME"'
+try 1 'rm -rf "$tmp" && rm -rf ~'
+try 1 'rm -rf "$tmp/x" && rm -rf ~'
+try 1 'rm -rf "$tmp" || rm -rf "$HOME"'
+try 1 'rm -rf "$tmp"|rm -rf "$HOME"'
+try 0 "trap 'rm -rf \"\$tmp\"' EXIT"
 [ "$status" = 0 ] && echo "ok   check rm targets mutants"
 exit $status
