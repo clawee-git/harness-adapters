@@ -191,8 +191,9 @@ never routes to the model.
 and the first path that takes it wins: ACP, then confirmed push, then pty,
 then pull (the model's own `message_inbox` or the turn hook). An event sent to
 a watcher is not a delivery and the message stays `queued`; a push counts only
-when the same receiver calls `message.ack` after the event, and the `acked`
-receipt then says `via: push`. A message waits for pty only while it is
+when the same receiver calls `message.ack` after the event and the message has
+no earlier read; the `acked` receipt then says `via: push`. If the model
+already read it through `message_inbox`, the receipt keeps `via: pull`. A message waits for pty only while it is
 `queued` with no `via` on any receipt.
 
 **Channel events.** A harness that consumes channel events must ack each event
