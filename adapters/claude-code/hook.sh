@@ -5,6 +5,28 @@ sid="${CLAWEE_SID:-}"
 clawee="${CLAWEE_BIN:-clawee}"
 command -v "$clawee" >/dev/null 2>&1 || exit 0
 
+lists_flag() {
+  helpout="$(mktemp 2>/dev/null)" || return 1
+  python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$clawee" sessions signal --help >"$helpout" 2>&1 </dev/null &
+  probe=$!
+  n=0
+  while kill -0 "$probe" 2>/dev/null && [ "$n" -lt 30 ]; do
+    sleep 0.1
+    n=$((n + 1))
+  done
+  if kill -0 "$probe" 2>/dev/null; then
+    kill -- "-$probe" 2>/dev/null
+    kill "$probe" 2>/dev/null
+    wait "$probe" 2>/dev/null
+    rm -f "$helpout"
+    return 1
+  fi
+  grep -q -e '--notification-type' "$helpout"
+  found=$?
+  rm -f "$helpout"
+  return $found
+}
+
 kind=""
 text=""
 case "$event" in
@@ -65,17 +87,26 @@ m = str(ev.get("message", "") or "").replace("\n", " ").strip()
 kind = "permission" if t == "permission_prompt" else "question"
 print(kind)
 print(m[:200])
+print(t if t.replace("_", "").isalnum() and t.islower() and len(t) <= 64 else "")
 ' 2>/dev/null)"
     kind="$(printf '%s\n' "$parsed" | sed -n 1p)"
     text="$(printf '%s\n' "$parsed" | sed -n 2p)"
+    ntype="$(printf '%s\n' "$parsed" | sed -n 3p)"
     [ -n "$kind" ] || kind="question"
+    if [ -n "$ntype" ] && lists_flag 2>/dev/null; then
+      flag="--notification-type"
+    else
+      ntype=""
+    fi
     ;;
   *)
     exit 0
     ;;
 esac
 
-if [ -n "$text" ]; then
+if [ -n "${ntype:-}" ]; then
+  "$clawee" sessions signal "$flag" "$ntype" "/$sid" "$kind" ${text:+"$text"} >/dev/null 2>&1 || true
+elif [ -n "$text" ]; then
   "$clawee" sessions signal "/$sid" "$kind" "$text" >/dev/null 2>&1 || true
 else
   "$clawee" sessions signal "/$sid" "$kind" >/dev/null 2>&1 || true

@@ -2,6 +2,7 @@
 set -eu
 dir="$(cd "$(dirname "$0")" && pwd)"
 settings="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
+sh "$dir/pty-prompt.sh" remove
 claude="${CLAUDE_BIN:-claude}"
 marker="$settings.clawee-mcp"
 if [ ! -f "$marker" ]; then

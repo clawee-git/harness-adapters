@@ -25,13 +25,13 @@ printf '{"notification_type":"permission_prompt","message":"x"}' | sh "$here/hoo
 [ ! -s "$FAKE_CLAWEE_LOG" ] || fail "hook signalled without CLAWEE_SID"
 
 export CLAWEE_SID=abcdef0123456789abcdef0123456789
-printf '{"notification_type":"permission_prompt","message":"Allow rm -rf ./dist?"}' | sh "$here/hook.sh" Notification
+printf '{"notification_type":"permission_prompt","message":"Allow deleting ./dist?"}' | sh "$here/hook.sh" Notification
 printf '{"notification_type":"idle_prompt","message":"Claude is waiting for your input"}' | sh "$here/hook.sh" Notification
 printf '{"stop_hook_active":false}' | sh "$here/hook.sh" Stop
 printf 'not json' | sh "$here/hook.sh" Notification
 printf '{}' | sh "$here/hook.sh" PreToolUse
 
-want="sessions signal /$CLAWEE_SID permission Allow rm -rf ./dist?
+want="sessions signal /$CLAWEE_SID permission Allow deleting ./dist?
 sessions signal /$CLAWEE_SID question Claude is waiting for your input
 sessions signal /$CLAWEE_SID done
 sessions signal /$CLAWEE_SID question"
@@ -247,6 +247,57 @@ start_event startup | CLAUDE_PROJECT_DIR="$tmp/proj" sh -c "$cmd" || fail "insta
 [ "$(cat "$FAKE_CLAWEE_LOG")" = "$report" ] || fail "installed command from a folder with a space did not report: $(cat "$FAKE_CLAWEE_LOG")"
 CLAUDE_BIN="$tmp/no-such-claude" sh "$spaced/uninstall.sh" >/dev/null 2>&1 || fail "uninstall from a folder with a space exited non-zero"
 [ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])))' "$CLAUDE_SETTINGS")" = "{}" ] || fail "uninstall left quoted or legacy hooks: $(cat "$CLAUDE_SETTINGS")"
+
+export FAKE_CLAWEE_LOG
+helpfile="$tmp/signal-help.txt"
+printf 'usage: clawee sessions signal [--notification-type <t>] <session> <kind> [text]\n' > "$helpfile"
+: > "$FAKE_CLAWEE_LOG"
+printf '{"notification_type":"idle_prompt","message":"Claude is waiting for your input"}' | FAKE_CLAWEE_HELP="$helpfile" sh "$here/hook.sh" Notification
+printf '{"notification_type":"permission_prompt","message":"Allow x?"}' | FAKE_CLAWEE_HELP="$helpfile" sh "$here/hook.sh" Notification
+printf '{"message":"no type"}' | FAKE_CLAWEE_HELP="$helpfile" sh "$here/hook.sh" Notification
+printf '{"notification_type":"Bad Type","message":"m"}' | FAKE_CLAWEE_HELP="$helpfile" sh "$here/hook.sh" Notification
+want="sessions signal --notification-type idle_prompt /$CLAWEE_SID question Claude is waiting for your input
+sessions signal --notification-type permission_prompt /$CLAWEE_SID permission Allow x?
+sessions signal /$CLAWEE_SID question no type
+sessions signal /$CLAWEE_SID question m"
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "$want" ] || { cat "$FAKE_CLAWEE_LOG" >&2; fail "hook did not pass notification_type only when the cli lists the flag"; }
+: > "$FAKE_CLAWEE_LOG"
+printf 'usage: clawee sessions signal <session> <kind> [text]\n' > "$helpfile"
+printf '{"notification_type":"idle_prompt","message":"Claude is waiting for your input"}' | FAKE_CLAWEE_HELP="$helpfile" sh "$here/hook.sh" Notification
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID question Claude is waiting for your input" ] || fail "hook sent the flag to a cli that does not list it"
+
+mkdir -p "$tmp/hang"
+printf '#!/bin/sh\ncase "$*" in *--help) exec sleep 30 ;; esac\nprintf "%%s\\n" "$*" >> "$FAKE_CLAWEE_LOG"\n' > "$tmp/hang/clawee"
+chmod +x "$tmp/hang/clawee"
+: > "$FAKE_CLAWEE_LOG"
+start=$(date +%s)
+printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/hang/clawee" sh "$here/hook.sh" Notification || fail "hook failed with a hung cli"
+[ $(( $(date +%s) - start )) -lt 10 ] || fail "hook waited on a hung cli"
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID question m" ] || fail "hook with a hung cli sent: $(cat "$FAKE_CLAWEE_LOG")"
+
+printf '#!/bin/sh\ncase "$*" in *--help) sleep 30 & echo $! > "$FAKE_CHILD_PID"; wait ;; esac\n' > "$tmp/hang/clawee"
+export FAKE_CHILD_PID="$tmp/child.pid"
+for shell in sh /bin/sh /bin/dash /bin/bash; do
+  command -v "$shell" >/dev/null 2>&1 || continue
+  rm -f "$FAKE_CHILD_PID"
+  printf '{"notification_type":"idle_prompt","message":"m"}' | CLAWEE_BIN="$tmp/hang/clawee" "$shell" "$here/hook.sh" Notification 2>"$tmp/hook.err" || fail "hook failed with a hung wrapper cli under $shell"
+  [ ! -s "$tmp/hook.err" ] || fail "hook printed on stderr under $shell: $(cat "$tmp/hook.err")"
+  sleep 1
+  ! kill -0 "$(cat "$FAKE_CHILD_PID")" 2>/dev/null || fail "probe's child survived the hook under $shell"
+done
+
+pdir="$HOME/.clawee/pty-prompt"
+rm -rf "$tmp/home/.clawee"
+sh "$here/install.sh" >/dev/null || fail "install for the pty declaration failed"
+[ "$(cat "$pdir/claude-code.json")" = '{"paste":"bracketed","submit":"enter"}' ] || fail "install did not write the pty-prompt declaration"
+sh "$here/install.sh" >/dev/null || fail "second install failed"
+[ "$(cat "$pdir/claude-code.json")" = '{"paste":"bracketed","submit":"enter"}' ] || fail "second install changed the declaration"
+sh "$here/uninstall.sh" >/dev/null || fail "uninstall for the pty declaration failed"
+[ ! -e "$pdir/claude-code.json" ] || fail "uninstall left the pty-prompt declaration"
+printf '{"paste":"other"}\n' > "$pdir/claude-code.json"
+sh "$here/uninstall.sh" >/dev/null || fail "uninstall over a foreign declaration failed"
+[ -f "$pdir/claude-code.json" ] || fail "uninstall removed a declaration it did not write"
+rm -rf "$tmp/home/.clawee"
 
 if [ -n "${CLAUDE_VALIDATE_BIN:-}" ]; then
   "$CLAUDE_VALIDATE_BIN" plugin validate "$here" >/dev/null || fail "claude plugin validate refused the plugin"
