@@ -137,7 +137,7 @@ with `read-only, taken by <device>` when the agent no longer holds the role;
 
 A **message** is directed: one sender, one endpoint, an inbox with receipts.
 It reaches a model through the harness's own interface. No adapter, loop or
-Claudee ever types a message into the terminal; claweed's gated pty write,
+web approval client ever types a message into the terminal; claweed's gated pty write,
 below, is the one exception. The envelope, the addresses, the classes and the policy are
 core's (`protocol/message.go`, and the **Messages** entry of core's
 `AGENTS.md`); this section is what an adapter installs.
@@ -203,7 +203,7 @@ events and does not ack, so its messages go by pty.
 
 **Pty delivery.** For a harness that is not ACP, claweed writes the message
 into the harness's terminal. **Only claweed writes**: never an adapter, a loop
-or Claudee. It writes only when every gate holds, and nothing is written
+or a web approval client. It writes only when every gate holds, and nothing is written
 otherwise (the message stays on pull):
 
 - the session is live and its `pty_deliver.json` is not `off`;
