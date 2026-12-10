@@ -135,3 +135,13 @@ checks the plugin manifest, `hooks/hooks.json`, `.mcp.json` and the
 marketplace entry, and the plugin / `install.sh` exclusion. With
 `CLAUDE_VALIDATE_BIN` set to a real `claude` it also runs `claude plugin
 validate` on the plugin and the marketplace; otherwise it says it skipped.
+
+**Pty delivery.** `install.sh` also writes the declaration claweed needs before
+it pastes a message into this harness, `~/.clawee/pty-prompt/claude-code.json`
+(`{"paste":"bracketed","submit":"enter"}`; `CLAWEE_PTY_PROMPT_DIR` overrides the
+folder: set it for the beta channel, `~/.clawee/beta/pty-prompt`, or a root moved by a site `user_dirs` file), and `uninstall.sh` removes it when it is still exactly that. A plugin
+install has no installer: run `sh pty-prompt.sh install` once. The
+`UserPromptSubmit` turn hook's `message inbox` call must stay first in the hook,
+because claweed reads it as the turn start of a pasted message. The `Notification`
+hook passes `notification_type` as `--notification-type` only when
+`clawee sessions signal --help` lists that flag. `CONTRACT.md` §5.

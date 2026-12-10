@@ -40,6 +40,7 @@ with open(path, "w") as f:
     f.write("\n")
 print(f"clawee hooks installed into {path}")
 PY
+sh "$dir/pty-prompt.sh" install
 claude="${CLAUDE_BIN:-claude}"
 marker="$settings.clawee-mcp"
 if ! command -v "$claude" >/dev/null 2>&1; then

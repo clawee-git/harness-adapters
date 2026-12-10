@@ -95,4 +95,14 @@ start_event null startup | sh -c "$cmd" || fail "installed command from a folder
 sh "$spaced/uninstall.sh" >/dev/null || fail "uninstall from a folder with a space exited non-zero"
 [ "$(cat "$hooks")" = "{}" ] || fail "uninstall left quoted or legacy hooks: $(cat "$hooks")"
 [ ! -e "$HOME/.codex" ] || fail "install touched HOME/.codex with CODEX_HOME set"
+pdecl="$HOME/.clawee/pty-prompt/codex.json"
+rm -rf "$tmp/home/.clawee"
+sh "$here/install.sh" >/dev/null 2>&1 || true
+[ ! -e "$HOME/.clawee/pty-prompt" ] || fail_pty=1
+[ -z "${fail_pty:-}" ] || { echo "FAIL: install wrote a pty-prompt declaration" >&2; exit 1; }
+mkdir -p "$HOME/.clawee/pty-prompt"
+printf 'keep\n' > "$pdecl"
+sh "$here/uninstall.sh" >/dev/null 2>&1 || true
+[ "$(cat "$pdecl")" = keep ] || { echo "FAIL: uninstall touched an existing pty-prompt declaration" >&2; exit 1; }
+rm -rf "$tmp/home/.clawee"
 echo "codex adapter: ok"
