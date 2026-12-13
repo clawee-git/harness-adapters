@@ -145,3 +145,52 @@ install has no installer: run `sh pty-prompt.sh install` once. The
 because claweed reads it as the turn start of a pasted message. The `Notification`
 hook passes `notification_type` as `--notification-type` only when
 `clawee sessions signal --help` lists that flag. `CONTRACT.md` §5.
+
+## ACP adapter: claude-agent-acp
+
+Separate from the hooks above, claweed can drive Claude through the Agent
+Client Protocol with the adapter `claude-agent-acp` (npm package
+`@agentclientprotocol/claude-agent-acp`, Apache-2.0, built on Anthropic's
+`@anthropic-ai/claude-agent-sdk`). claweed lists it as the agent `claude`.
+
+### Install
+
+Node 22 or newer is required.
+
+```
+npm install -g @agentclientprotocol/claude-agent-acp
+claude-agent-acp --version     # if supported
+```
+
+### Login
+
+The adapter uses Claude Code's own login. Run `claude` once as the same
+account and log in; nothing else is configured for the adapter.
+
+### Check
+
+```
+clawee harness agents --refresh
+```
+
+The output lists an agent `claude` from `claude-agent-acp`, usable.
+
+### Installed off PATH
+
+If `claude-agent-acp` is not on the `PATH` claweed searches (for example under
+`/opt/homebrew/bin`), add a line to the machine table, claweed's
+`/usr/local/clawee/etc/acp-agents`:
+
+```
+claude /opt/homebrew/bin/claude-agent-acp
+```
+
+Lines are `<kind> <argv0> [args…]`; `-<name>` disables a built-in. The file
+must be root-owned and not group- or world-writable (mode 0644); otherwise
+claweed refuses the whole file. Then run `clawee harness agents --refresh`.
+
+### Old name
+
+`claude-code-acp` (package `@zed-industries/claude-code-acp`) is the
+deprecated name of the same adapter. claweed still finds it, but when both
+are installed only `claude-agent-acp` is listed.
