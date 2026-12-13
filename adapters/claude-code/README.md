@@ -145,3 +145,61 @@ install has no installer: run `sh pty-prompt.sh install` once. The
 because claweed reads it as the turn start of a pasted message. The `Notification`
 hook passes `notification_type` as `--notification-type` only when
 `clawee sessions signal --help` lists that flag. `CONTRACT.md` §5.
+
+## ACP adapter: claude-agent-acp
+
+Separate from the hooks above, claweed can drive Claude through the Agent
+Client Protocol with the adapter `claude-agent-acp` (npm package
+`@agentclientprotocol/claude-agent-acp`, Apache-2.0, built on Anthropic's
+`@anthropic-ai/claude-agent-sdk`). claweed lists it as the agent
+`claude-agent-acp`, kind `claude`.
+
+### Install
+
+Node.js 22 or newer must be on the login `PATH` of the account the sessions
+run as.
+
+```
+npm install -g @agentclientprotocol/claude-agent-acp
+command -v claude-agent-acp
+```
+
+### Login
+
+The adapter uses Claude Code's own login. Run `claude` once, as the account
+the sessions run as, and log in. Nothing else is configured for the adapter.
+
+### Check
+
+```
+clawee harness agents --refresh
+```
+
+The list should hold `claude-agent-acp`, kind `claude`, source `scan`, marked
+usable. If it is absent, see "Installed off PATH"; if it is listed but not
+usable, check the login above.
+
+### Installed off PATH
+
+claweed looks the adapter up on the account's login-shell `PATH`. If
+`claude-agent-acp` is installed somewhere that `PATH` does not reach, add a
+line to the machine table, `/usr/local/clawee/etc/acp-agents`:
+
+```
+claude /opt/homebrew/bin/claude-agent-acp
+```
+
+Lines are `<kind> <argv0> [args…]`; a bare `argv0` is looked up on the
+account's `PATH`, and `-<name>` disables a built-in. The file must be
+root-owned and not group- or world-writable (for example mode 0644). A
+refused or malformed file is ignored whole: none of its lines apply, and
+`claweed doctor` names why. An agent added this way is listed with source
+`config`. Run `clawee harness agents --refresh` to pick it up.
+
+### Old name
+
+`claude-code-acp` (package `@zed-industries/claude-code-acp`) is the
+deprecated name of the same adapter, and claweed still finds it. claweed
+scans `claude-agent-acp` first: when both are installed and
+`claude-agent-acp` is usable, only it is listed; when it is not usable,
+`claude-code-acp` is listed as well and a Claude session uses it.
