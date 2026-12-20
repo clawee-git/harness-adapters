@@ -108,6 +108,21 @@ took=$(( $(date +%s) - began ))
 n=0
 while [ ! -s "$FAKE_CLAWEE_LOG" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
 [ "$(cat "$FAKE_CLAWEE_LOG")" = "$clear" ] || fail "detached clear did not land: $(cat "$FAKE_CLAWEE_LOG")"
+: > "$FAKE_CLAWEE_LOG"
+end_event logout > "$tmp/end.json"
+if command -v setsid >/dev/null 2>&1; then
+  CLAWEE_BIN="$tmp/slow/clawee" setsid sh "$here/hook.sh" SessionEnd <"$tmp/end.json" &
+else
+  set -m
+  CLAWEE_BIN="$tmp/slow/clawee" sh "$here/hook.sh" SessionEnd <"$tmp/end.json" &
+  set +m
+fi
+group=$!
+wait "$group" || fail "SessionEnd in its own group exited non-zero"
+kill -TERM "-$group" 2>/dev/null || true
+n=0
+while [ ! -s "$FAKE_CLAWEE_LOG" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "$clear" ] || fail "detached clear died with the hook's process group: $(cat "$FAKE_CLAWEE_LOG")"
 
 : > "$FAKE_CLAWEE_LOG"
 printf '{"stop_hook_active":false}' | GROK_HOOK_EVENT=stop sh "$here/hook.sh" Stop
