@@ -5,27 +5,49 @@ sid="${CLAWEE_SID:-}"
 clawee="${CLAWEE_BIN:-clawee}"
 command -v "$clawee" >/dev/null 2>&1 || exit 0
 [ "$event" = SessionStart ] || exit 0
-cat 2>/dev/null | python3 -c '
-import json, os, subprocess, sys
-addr, clawee = "/" + sys.argv[1], sys.argv[2]
-try:
-    ev = json.load(sys.stdin)
-except Exception:
-    sys.exit(0)
-if not isinstance(ev, dict):
-    sys.exit(0)
-session, start = ev.get("session_id"), ev.get("cwd")
-if not isinstance(session, str) or not session or session.startswith("-"):
-    sys.exit(0)
-if not isinstance(start, str) or not start:
-    sys.exit(0)
-argv = [clawee, "sessions", "harness", addr, "codex", session, "--start-dir", os.path.abspath(start)]
-transcript = ev.get("transcript_path")
-if isinstance(transcript, str) and transcript:
-    argv += ["--transcript", transcript]
-try:
-    subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20)
-except Exception:
-    pass
-' "$sid" "$clawee" >/dev/null 2>&1 || true
+command -v jq >/dev/null 2>&1 || exit 0
+
+stop_tree() {
+  for kid in $(pgrep -P "$1" 2>/dev/null); do
+    stop_tree "$kid"
+  done
+  kill "$1" 2>/dev/null
+}
+
+limited() {
+  deadline=$(( $(date +%s) + $1 ))
+  shift
+  set -m 2>/dev/null
+  "$@" </dev/null >/dev/null 2>&1 &
+  job=$!
+  set +m 2>/dev/null
+  while kill -0 "$job" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do
+    sleep 0.1
+  done
+  if kill -0 "$job" 2>/dev/null; then
+    stop_tree "$job"
+    kill -- "-$job" 2>/dev/null
+  fi
+  wait "$job" 2>/dev/null
+}
+
+field() {
+  printf '%s' "$payload" | jq -j "if type == \"object\" and (($1) | type) == \"string\" then ($1) + \".\" else empty end" 2>/dev/null
+}
+
+payload="$(cat 2>/dev/null)"
+session="$(field .session_id)"
+session="${session%.}"
+start="$(field .cwd)"
+start="${start%.}"
+transcript="$(field .transcript_path)"
+transcript="${transcript%.}"
+[ -n "$session" ] && [ -n "$start" ] || exit 0
+case "$session" in -*) exit 0 ;; esac
+case "$start" in /*) ;; *) start="$PWD/$start" ;; esac
+if [ -n "$transcript" ]; then
+  limited 20 "$clawee" sessions harness "/$sid" codex "$session" --start-dir "$start" --transcript "$transcript" >/dev/null 2>&1
+else
+  limited 20 "$clawee" sessions harness "/$sid" codex "$session" --start-dir "$start" >/dev/null 2>&1
+fi
 exit 0

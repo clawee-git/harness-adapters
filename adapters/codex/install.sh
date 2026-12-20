@@ -1,26 +1,30 @@
 #!/bin/sh
 set -eu
+command -v jq >/dev/null 2>&1 || { echo "jq is required: install jq, then run install.sh again" >&2; exit 1; }
 dir="$(cd "$(dirname "$0")" && pwd)"
 hooks="${CODEX_HOME:-$HOME/.codex}/hooks.json"
+
+shquote() {
+  case "$1" in
+    "") printf "''" ;;
+    *[!A-Za-z0-9_@%+=:,./-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 mkdir -p "$(dirname "$hooks")"
 [ -f "$hooks" ] || printf '{}\n' > "$hooks"
 cp -n "$hooks" "$hooks.clawee-bak" 2>/dev/null || true
-python3 - "$hooks" "$dir" <<'PY'
-import json, shlex, sys
-path, adir = sys.argv[1], sys.argv[2]
-with open(path) as f:
-    cfg = json.load(f) or {}
-cmd = f"{shlex.quote(adir + '/hook.sh')} SessionStart"
-legacy = f"{adir}/hook.sh SessionStart"
-entries = cfg.setdefault("hooks", {}).setdefault("SessionStart", [])
-for h in (h for e in entries for h in e.get("hooks", [])):
-    if h.get("command") == legacy:
-        h["command"] = cmd
-if not any(h.get("command") == cmd for e in entries for h in e.get("hooks", [])):
-    entries.append({"hooks": [{"type": "command", "command": cmd, "timeout": 20}]})
-with open(path, "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-print(f"clawee SessionStart hook installed into {path}")
-print("approve it in Codex before it runs: open codex and review the hook in /hooks")
-PY
+next="$hooks.clawee-tmp.$$"
+if ! jq --arg cmd "$(shquote "$dir/hook.sh") SessionStart" --arg legacy "$dir/hook.sh SessionStart" '
+  (. // {}) | .hooks.SessionStart = ((.hooks.SessionStart // [])
+    | map(if has("hooks") then .hooks |= map(if .command == $legacy then .command = $cmd else . end) else . end))
+  | if any(.hooks.SessionStart[] | (.hooks // [])[]; .command == $cmd) then .
+    else .hooks.SessionStart += [{hooks: [{type: "command", command: $cmd, timeout: 20}]}] end
+' "$hooks" > "$next"; then
+  rm -f "$next"
+  exit 1
+fi
+mv "$next" "$hooks"
+echo "clawee SessionStart hook installed into $hooks"
+echo "approve it in Codex before it runs: open codex and review the hook in /hooks"
