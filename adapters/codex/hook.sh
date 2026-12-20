@@ -7,6 +7,16 @@ command -v "$clawee" >/dev/null 2>&1 || exit 0
 [ "$event" = SessionStart ] || exit 0
 command -v jq >/dev/null 2>&1 || exit 0
 
+spawn() {
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$@" &
+  else
+    set -m 2>/dev/null
+    "$@" &
+    set +m 2>/dev/null
+  fi
+}
+
 stop_tree() {
   for kid in $(pgrep -P "$1" 2>/dev/null); do
     stop_tree "$kid"
@@ -17,16 +27,14 @@ stop_tree() {
 limited() {
   deadline=$(( $(date +%s) + $1 ))
   shift
-  set -m 2>/dev/null
-  "$@" </dev/null >/dev/null 2>&1 &
+  spawn "$@" </dev/null >/dev/null 2>&1
   job=$!
-  set +m 2>/dev/null
   while kill -0 "$job" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do
     sleep 0.1
   done
   if kill -0 "$job" 2>/dev/null; then
     stop_tree "$job"
-    kill -- "-$job" 2>/dev/null
+    kill -TERM "-$job" 2>/dev/null
   fi
   wait "$job" 2>/dev/null
 }

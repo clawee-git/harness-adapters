@@ -5,6 +5,24 @@ sid="${CLAWEE_SID:-}"
 clawee="${CLAWEE_BIN:-clawee}"
 command -v "$clawee" >/dev/null 2>&1 || exit 0
 
+spawn() {
+  if command -v setsid >/dev/null 2>&1; then
+    setsid "$@" &
+  else
+    set -m 2>/dev/null
+    "$@" &
+    set +m 2>/dev/null
+  fi
+}
+
+detach() {
+  if command -v setsid >/dev/null 2>&1; then
+    setsid sh -c '"$@" </dev/null >/dev/null 2>&1 &' sh "$@"
+  else
+    spawn "$@" </dev/null >/dev/null 2>&1
+  fi
+}
+
 stop_tree() {
   for kid in $(pgrep -P "$1" 2>/dev/null); do
     stop_tree "$kid"
@@ -15,26 +33,22 @@ stop_tree() {
 limited() {
   deadline=$(( $(date +%s) + $1 ))
   shift
-  set -m 2>/dev/null
-  "$@" </dev/null >/dev/null 2>&1 &
+  spawn "$@" </dev/null >/dev/null 2>&1
   job=$!
-  set +m 2>/dev/null
   while kill -0 "$job" 2>/dev/null && [ "$(date +%s)" -lt "$deadline" ]; do
     sleep 0.1
   done
   if kill -0 "$job" 2>/dev/null; then
     stop_tree "$job"
-    kill -- "-$job" 2>/dev/null
+    kill -TERM "-$job" 2>/dev/null
   fi
   wait "$job" 2>/dev/null
 }
 
 lists_flag() {
   helpout="$(mktemp 2>/dev/null)" || return 1
-  set -m 2>/dev/null
-  "$clawee" sessions signal --help >"$helpout" 2>&1 </dev/null &
+  spawn "$clawee" sessions signal --help >"$helpout" 2>&1 </dev/null
   probe=$!
-  set +m 2>/dev/null
   n=0
   while kill -0 "$probe" 2>/dev/null && [ "$n" -lt 30 ]; do
     sleep 0.1
@@ -42,7 +56,7 @@ lists_flag() {
   done
   if kill -0 "$probe" 2>/dev/null; then
     stop_tree "$probe"
-    kill -- "-$probe" 2>/dev/null
+    kill -TERM "-$probe" 2>/dev/null
     wait "$probe" 2>/dev/null
     rm -f "$helpout"
     return 1
@@ -79,9 +93,7 @@ session_end() {
     prompt_input_exit|logout) ;;
     *) return 0 ;;
   esac
-  set -m 2>/dev/null
-  nohup "$clawee" sessions harness "/$sid" claude-code --clear </dev/null >/dev/null 2>&1 &
-  set +m 2>/dev/null
+  detach nohup "$clawee" sessions harness "/$sid" claude-code --clear
 }
 
 kind=""
