@@ -35,7 +35,12 @@ if ! jq --arg q "$(shquote "$dir/hook.sh")" --arg l "$dir/hook.sh" '
   rm -f "$next"
   exit 1
 fi
-mv "$next" "$settings"
+if ! jq empty "$next" >/dev/null 2>&1; then
+  rm -f "$next"
+  exit 1
+fi
+cat "$next" > "$settings"
+rm -f "$next"
 echo "clawee hooks installed into $settings"
 sh "$dir/pty-prompt.sh" install
 claude="${CLAUDE_BIN:-claude}"

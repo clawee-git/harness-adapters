@@ -25,6 +25,11 @@ if ! jq --arg cmd "$(shquote "$dir/hook.sh") SessionStart" --arg legacy "$dir/ho
   rm -f "$next"
   exit 1
 fi
-mv "$next" "$hooks"
+if ! jq empty "$next" >/dev/null 2>&1; then
+  rm -f "$next"
+  exit 1
+fi
+cat "$next" > "$hooks"
+rm -f "$next"
 echo "clawee SessionStart hook installed into $hooks"
 echo "approve it in Codex before it runs: open codex and review the hook in /hooks"

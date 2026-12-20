@@ -24,5 +24,10 @@ if ! jq --arg q "$(shquote "$dir/hook.sh") SessionStart" --arg l "$dir/hook.sh S
   rm -f "$next"
   exit 1
 fi
-mv "$next" "$hooks"
+if ! jq empty "$next" >/dev/null 2>&1; then
+  rm -f "$next"
+  exit 1
+fi
+cat "$next" > "$hooks"
+rm -f "$next"
 echo "clawee SessionStart hook removed from $hooks"

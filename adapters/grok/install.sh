@@ -17,5 +17,10 @@ if ! jq -n --arg h "$(shquote "$dir/hook.sh")" '{hooks: {
   rm -f "$next"
   exit 1
 fi
-mv "$next" "$file"
+if ! jq empty "$next" >/dev/null 2>&1; then
+  rm -f "$next"
+  exit 1
+fi
+cat "$next" > "$file"
+rm -f "$next"
 echo "clawee hooks installed as $file"
