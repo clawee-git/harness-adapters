@@ -1,24 +1,26 @@
 #!/bin/sh
 set -eu
+command -v jq >/dev/null 2>&1 || { echo "jq is required: install jq, then run install.sh again" >&2; exit 1; }
 dir="$(cd "$(dirname "$0")" && pwd)"
+. "$dir/ownership.sh"
 file="${GROK_HOME:-$HOME/.grok}/hooks/clawee.json"
+if [ -e "$file" ] && ! owned "$file" "$dir"; then
+  echo "$file was not written by this adapter: left in place, install.sh not run" >&2
+  exit 1
+fi
 mkdir -p "$(dirname "$file")"
-python3 - "$file" "$dir" <<'PY'
-import json, os, shlex, sys
-path, adir = sys.argv[1], sys.argv[2]
-sys.dont_write_bytecode = True
-sys.path.insert(0, adir)
-from ownership import owned
-if os.path.exists(path) and not owned(path, adir):
-    print(f"{path} was not written by this adapter: left in place, install.sh not run", file=sys.stderr)
-    sys.exit(1)
-hook = shlex.quote(adir + "/hook.sh")
-cfg = {"hooks": {
-    "SessionStart": [{"hooks": [{"type": "command", "command": f"{hook} SessionStart", "timeout": 10}]}],
-    "SessionEnd": [{"hooks": [{"type": "command", "command": f"{hook} SessionEnd", "timeout": 10}]}],
-}}
-with open(path, "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-print(f"clawee hooks installed as {path}")
-PY
+next="$file.clawee-tmp.$$"
+if ! jq -n --arg h "$(shquote "$dir/hook.sh")" '{hooks: {
+  SessionStart: [{hooks: [{type: "command", command: ($h + " SessionStart"), timeout: 10}]}],
+  SessionEnd: [{hooks: [{type: "command", command: ($h + " SessionEnd"), timeout: 10}]}]
+}}' > "$next"; then
+  rm -f "$next"
+  exit 1
+fi
+if ! jq empty "$next" >/dev/null 2>&1; then
+  rm -f "$next"
+  exit 1
+fi
+cat "$next" > "$file"
+rm -f "$next"
+echo "clawee hooks installed as $file"

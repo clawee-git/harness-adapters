@@ -35,6 +35,9 @@ so this is the only path. `install.sh` is idempotent, keeps a
 Codex and review the hook in `/hooks`. To update, pull the checkout; a moved
 checkout needs `uninstall.sh` from the old path and `install.sh` from the new.
 
+`install.sh`, `uninstall.sh` and the hook need `jq`; without it the installers
+refuse ("jq is required") and the hook reports nothing.
+
 ## Test
 
 `adapters/codex/smoke_test.sh`: the hook against `tools/fake-clawee.sh` with

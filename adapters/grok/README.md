@@ -51,6 +51,9 @@ reason is proven, is started detached so the hook returns at once. Each handler 
 at 8 s. Grok runs your hooks only in a trusted folder (`/hooks-trust`; your
 home directory always counts). Re-run `install.sh` after moving the checkout.
 
+`install.sh`, `uninstall.sh` and the hook need `jq`; without it the installers
+refuse ("jq is required") and the hook reports nothing.
+
 ## Test
 
 `adapters/grok/smoke_test.sh`: the hook against `tools/fake-clawee.sh` with

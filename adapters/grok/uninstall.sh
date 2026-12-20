@@ -1,17 +1,13 @@
 #!/bin/sh
 set -eu
+command -v jq >/dev/null 2>&1 || { echo "jq is required: install jq, then run uninstall.sh again" >&2; exit 1; }
 dir="$(cd "$(dirname "$0")" && pwd)"
+. "$dir/ownership.sh"
 file="${GROK_HOME:-$HOME/.grok}/hooks/clawee.json"
 [ -f "$file" ] || exit 0
-python3 - "$file" "$dir" <<'PY'
-import os, sys
-path, adir = sys.argv[1], sys.argv[2]
-sys.dont_write_bytecode = True
-sys.path.insert(0, adir)
-from ownership import owned
-if not owned(path, adir):
-    print(f"{path} was not written by this adapter: left in place")
-    sys.exit(0)
-os.remove(path)
-print(f"clawee hooks removed: {path}")
-PY
+if ! owned "$file" "$dir"; then
+  echo "$file was not written by this adapter: left in place"
+  exit 0
+fi
+rm -f "$file"
+echo "clawee hooks removed: $file"

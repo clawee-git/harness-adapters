@@ -3,7 +3,9 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-real="$(python3 -c 'import os, pwd; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+user="$(id -un)"
+real="$(eval "cd ~$user" && pwd)"
+[ -n "$real" ] && [ "$real" != "$tmp" ] || { echo "FAIL home-check: no passwd home for $user"; exit 1; }
 ln -s "$real" "$tmp/link"
 status=0
 expect() {

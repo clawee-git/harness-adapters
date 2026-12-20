@@ -1,7 +1,17 @@
 #!/bin/sh
 set -eu
+command -v jq >/dev/null 2>&1 || { echo "jq is required: install jq, then run uninstall.sh again" >&2; exit 1; }
 dir="$(cd "$(dirname "$0")" && pwd)"
 settings="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
+
+shquote() {
+  case "$1" in
+    "") printf "''" ;;
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
 sh "$dir/pty-prompt.sh" remove
 claude="${CLAUDE_BIN:-claude}"
 marker="$settings.clawee-mcp"
@@ -19,27 +29,22 @@ else
   echo "clawee MCP server not removed: claude mcp remove --scope user clawee failed"
 fi
 [ -f "$settings" ] || exit 0
-python3 - "$settings" "$dir" <<'PY'
-import json, shlex, sys
-path, adir = sys.argv[1], sys.argv[2]
-with open(path) as f:
-    cfg = json.load(f) or {}
-hooks = cfg.get("hooks", {})
-for event in ("Notification", "Stop", "UserPromptSubmit", "SessionStart", "SessionEnd"):
-    cmds = (f"{shlex.quote(adir + '/hook.sh')} {event}", f"{adir}/hook.sh {event}")
-    kept = []
-    for e in hooks.get(event, []):
-        e["hooks"] = [h for h in e.get("hooks", []) if h.get("command") not in cmds]
-        if e["hooks"]:
-            kept.append(e)
-    if kept:
-        hooks[event] = kept
-    else:
-        hooks.pop(event, None)
-if not hooks:
-    cfg.pop("hooks", None)
-with open(path, "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-print(f"clawee hooks removed from {path}")
-PY
+next="$settings.clawee-tmp.$$"
+if ! jq --arg q "$(shquote "$dir/hook.sh")" --arg l "$dir/hook.sh" '
+  (. // {}) | if has("hooks") then
+    reduce ("Notification", "Stop", "UserPromptSubmit", "SessionStart", "SessionEnd") as $ev (.;
+      [(.hooks[$ev] // [])[] | .hooks = [(.hooks // [])[] | select(.command | IN($q + " " + $ev, $l + " " + $ev) | not)] | select(.hooks | length > 0)] as $kept
+      | if ($kept | length) > 0 then .hooks[$ev] = $kept else del(.hooks[$ev]) end)
+    | if (.hooks | length) == 0 then del(.hooks) else . end
+  else . end
+' "$settings" > "$next"; then
+  rm -f "$next"
+  exit 1
+fi
+if ! jq empty "$next" >/dev/null 2>&1; then
+  rm -f "$next"
+  exit 1
+fi
+cat "$next" > "$settings"
+rm -f "$next"
+echo "clawee hooks removed from $settings"

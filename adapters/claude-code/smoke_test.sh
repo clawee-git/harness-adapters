@@ -19,6 +19,7 @@ export FAKE_CLAWEE_LOG="$tmp/argv.log"
 : > "$FAKE_CLAWEE_LOG"
 
 fail() { printf 'FAIL: %s\n' "$1" >&2; exit 1; }
+same() { [ "$(jq -S . "$1")" = "$(jq -S . "$2")" ]; }
 
 unset CLAWEE_SID
 printf '{"notification_type":"permission_prompt","message":"x"}' | sh "$here/hook.sh" Notification || fail "hook exited non-zero outside a session"
@@ -107,6 +108,21 @@ took=$(( $(date +%s) - began ))
 n=0
 while [ ! -s "$FAKE_CLAWEE_LOG" ] && [ "$n" -lt 100 ]; do sleep 0.1; n=$((n + 1)); done
 [ "$(cat "$FAKE_CLAWEE_LOG")" = "$clear" ] || fail "detached clear did not land: $(cat "$FAKE_CLAWEE_LOG")"
+: > "$FAKE_CLAWEE_LOG"
+end_event logout > "$tmp/end.json"
+if command -v setsid >/dev/null 2>&1; then
+  CLAWEE_BIN="$tmp/slow/clawee" setsid sh "$here/hook.sh" SessionEnd <"$tmp/end.json" &
+else
+  set -m
+  CLAWEE_BIN="$tmp/slow/clawee" sh "$here/hook.sh" SessionEnd <"$tmp/end.json" &
+  set +m
+fi
+group=$!
+wait "$group" || fail "SessionEnd in its own group exited non-zero"
+kill -TERM "-$group" 2>/dev/null || true
+n=0
+while [ ! -s "$FAKE_CLAWEE_LOG" ] && [ "$n" -lt 200 ]; do sleep 0.1; n=$((n + 1)); done
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "$clear" ] || fail "detached clear died with the hook's process group: $(cat "$FAKE_CLAWEE_LOG")"
 
 : > "$FAKE_CLAWEE_LOG"
 printf '{"stop_hook_active":false}' | GROK_HOOK_EVENT=stop sh "$here/hook.sh" Stop
@@ -124,23 +140,12 @@ cp "$CLAUDE_SETTINGS" "$tmp/original.json"
 : > "$FAKE_CLAUDE_LOG"
 sh "$here/install.sh" >/dev/null || fail "install exited non-zero"
 sh "$here/install.sh" >/dev/null || fail "second install exited non-zero"
-python3 - "$CLAUDE_SETTINGS" "$here" "$events" <<'PY' || fail "install did not add exactly one hook per event, or lost existing keys"
-import json, sys
-cfg = json.load(open(sys.argv[1])); d = sys.argv[2]
-assert cfg["permissions"]["allow"] == ["Bash(ls)"]
-assert sorted(cfg["hooks"]) == sorted(sys.argv[3].split()), cfg["hooks"]
-for ev in sys.argv[3].split():
-    cmds = [h["command"] for e in cfg["hooks"][ev] for h in e["hooks"]]
-    assert cmds == [f"{d}/hook.sh {ev}"], cmds
-PY
+jq -e --arg d "$here" --arg ev "$events" '.permissions.allow == ["Bash(ls)"] and (.hooks | keys) == ($ev | split(" ") | sort) and all(.hooks | to_entries[]; [.value[].hooks[].command] == [$d + "/hook.sh " + .key])' "$CLAUDE_SETTINGS" >/dev/null || fail "install did not add exactly one hook per event, or lost existing keys"
 [ "$(grep -v '^mcp get ' "$FAKE_CLAUDE_LOG")" = "$mcp_add" ] || { cat "$FAKE_CLAUDE_LOG" >&2; fail "install did not register the MCP server exactly once"; }
 [ "$(cat "$FAKE_CLAUDE_MCP")" = "clawee" ] || fail "MCP server not registered"
 sh "$here/uninstall.sh" >/dev/null || fail "uninstall exited non-zero"
 sh "$here/uninstall.sh" >/dev/null || fail "second uninstall exited non-zero"
-python3 - "$CLAUDE_SETTINGS" "$tmp/original.json" <<'PY' || fail "uninstall did not restore the settings install found"
-import json, sys
-assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2]))
-PY
+same "$CLAUDE_SETTINGS" "$tmp/original.json" || fail "uninstall did not restore the settings install found"
 [ "$(grep -v '^mcp get ' "$FAKE_CLAUDE_LOG")" = "$mcp_add
 $mcp_remove" ] || { cat "$FAKE_CLAUDE_LOG" >&2; fail "uninstall did not remove the MCP server exactly once"; }
 [ ! -s "$FAKE_CLAUDE_MCP" ] || fail "uninstall left the MCP server registered"
@@ -158,10 +163,7 @@ out="$(sh "$here/uninstall.sh")" || fail "uninstall after a manual remove exited
 case "$out" in *"mcp remove"*) fail "uninstall printed a remove command with nothing to remove: $out" ;; esac
 case "$out" in *"already removed"*) ;; *) fail "uninstall did not say the server was already removed: $out" ;; esac
 ! grep -q '^mcp remove ' "$FAKE_CLAUDE_LOG" || fail "uninstall ran mcp remove for a server already gone"
-python3 - "$CLAUDE_SETTINGS" "$tmp/original.json" <<'PY' || fail "uninstall after a manual remove did not restore the settings"
-import json, sys
-assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2]))
-PY
+same "$CLAUDE_SETTINGS" "$tmp/original.json" || fail "uninstall after a manual remove did not restore the settings"
 
 cat > "$CLAUDE_SETTINGS" <<'JSON'
 {"model": "opus", "hooks": {"Notification": [{"hooks": [{"type": "command", "command": "/opt/mine notify"}]}], "Stop": [{"matcher": "", "hooks": [{"type": "command", "command": "/opt/mine stop"}]}]}}
@@ -171,30 +173,16 @@ printf 'clawee\n' > "$FAKE_CLAUDE_MCP"
 : > "$FAKE_CLAUDE_LOG"
 sh "$here/install.sh" >/dev/null || fail "install over existing hooks exited non-zero"
 sh "$here/install.sh" >/dev/null || fail "second install over existing hooks exited non-zero"
-python3 - "$CLAUDE_SETTINGS" "$here" <<'PY' || fail "install over existing hooks did not keep them and add ours once"
-import json, sys
-cfg = json.load(open(sys.argv[1])); d = sys.argv[2]
-assert cfg["model"] == "opus"
-want = {"Notification": ["/opt/mine notify"], "Stop": ["/opt/mine stop"], "UserPromptSubmit": [], "SessionStart": [], "SessionEnd": []}
-for ev, mine in want.items():
-    cmds = [h["command"] for e in cfg["hooks"][ev] for h in e["hooks"]]
-    assert cmds == mine + [f"{d}/hook.sh {ev}"], (ev, cmds)
-PY
+jq -e --arg d "$here" '. as $c | .model == "opus" and all({"Notification": ["/opt/mine notify"], "Stop": ["/opt/mine stop"], "UserPromptSubmit": [], "SessionStart": [], "SessionEnd": []} | to_entries[]; [$c.hooks[.key][].hooks[].command] == .value + [$d + "/hook.sh " + .key])' "$CLAUDE_SETTINGS" >/dev/null || fail "install over existing hooks did not keep them and add ours once"
 sh "$here/uninstall.sh" >/dev/null || fail "uninstall over existing hooks exited non-zero"
-python3 - "$CLAUDE_SETTINGS" "$tmp/original.json" <<'PY' || fail "uninstall removed hooks or settings install did not add"
-import json, sys
-assert json.load(open(sys.argv[1])) == json.load(open(sys.argv[2]))
-PY
+same "$CLAUDE_SETTINGS" "$tmp/original.json" || fail "uninstall removed hooks or settings install did not add"
 [ "$(cat "$FAKE_CLAUDE_MCP")" = "clawee" ] || fail "uninstall removed an MCP server install did not add"
 case "$(cat "$FAKE_CLAUDE_LOG")" in *"$mcp_remove"*) fail "uninstall ran mcp remove for a server it did not add" ;; esac
 
 printf '{}\n' > "$CLAUDE_SETTINGS"
 : > "$FAKE_CLAUDE_MCP"
 CLAUDE_BIN="$tmp/no-such-claude" sh "$here/install.sh" >/dev/null 2>&1 || fail "install failed without claude"
-python3 - "$CLAUDE_SETTINGS" <<'PY' || fail "install without claude did not add the hooks"
-import json, sys
-assert len(json.load(open(sys.argv[1]))["hooks"]) == 5
-PY
+jq -e '.hooks | length == 5' "$CLAUDE_SETTINGS" >/dev/null || fail "install without claude did not add the hooks"
 CLAUDE_BIN="$tmp/no-such-claude" sh "$here/uninstall.sh" >/dev/null 2>&1 || fail "uninstall failed without claude"
 
 printf '{"enabledPlugins":{"clawee@harness-adapters":true}}\n' > "$CLAUDE_SETTINGS"
@@ -217,36 +205,108 @@ done
 printf '{"enabledPlugins":{"clawee@harness-adapters":false}}\n' > "$CLAUDE_SETTINGS"
 CLAUDE_BIN="$tmp/no-such-claude" sh "$here/install.sh" >/dev/null 2>&1 || fail "install refused a disabled plugin"
 
-python3 - "$root" "$here" "$events" <<'PY2' || fail "plugin manifest, hooks.json or marketplace is wrong"
-import json, os, sys
-root, d, events = sys.argv[1], sys.argv[2], sys.argv[3].split()
-market = json.load(open(os.path.join(root, ".claude-plugin", "marketplace.json")))
-assert market["name"] == "harness-adapters", market
-entry = [p for p in market["plugins"] if p["name"] == "clawee"]
-assert len(entry) == 1 and os.path.realpath(os.path.join(root, entry[0]["source"])) == os.path.realpath(d), entry
-manifest = json.load(open(os.path.join(d, ".claude-plugin", "plugin.json")))
-assert manifest["name"] == "clawee" and manifest.get("version"), manifest
-hooks = json.load(open(os.path.join(d, "hooks", "hooks.json")))["hooks"]
-assert sorted(hooks) == sorted(events), hooks
-for ev in events:
-    cmds = [h["command"] for e in hooks[ev] for h in e["hooks"]]
-    assert cmds == ['"${CLAUDE_PLUGIN_ROOT}/hook.sh" ' + ev], cmds
-mcp = json.load(open(os.path.join(d, ".mcp.json")))["mcpServers"]
-assert mcp == {"clawee": {"command": "clawee", "args": ["mcp"]}}, mcp
-snippet = json.load(open(os.path.join(d, "settings.snippet.json")))["hooks"]
-assert sorted(snippet) == sorted(events), snippet
-PY2
+src="$(jq -r 'select(.name == "harness-adapters") | [.plugins[] | select(.name == "clawee")] | select(length == 1) | .[0].source' "$root/.claude-plugin/marketplace.json")" || src=""
+[ -n "$src" ] && [ "$(cd "$root/$src" && pwd -P)" = "$(cd "$here" && pwd -P)" ] || fail "marketplace is wrong"
+jq -e '.name == "clawee" and ((.version // "") != "")' "$here/.claude-plugin/plugin.json" >/dev/null || fail "plugin manifest is wrong"
+jq -e --arg ev "$events" '(.hooks | keys) == ($ev | split(" ") | sort) and all(.hooks | to_entries[]; [.value[].hooks[].command] == ["\"${CLAUDE_PLUGIN_ROOT}/hook.sh\" " + .key])' "$here/hooks/hooks.json" >/dev/null || fail "hooks.json is wrong"
+jq -e '.mcpServers == {"clawee": {"command": "clawee", "args": ["mcp"]}}' "$here/.mcp.json" >/dev/null || fail ".mcp.json is wrong"
+jq -e --arg ev "$events" '(.hooks | keys) == ($ev | split(" ") | sort)' "$here/settings.snippet.json" >/dev/null || fail "settings.snippet.json is wrong"
 spaced="$tmp/with space/claude-code"
 mkdir -p "$tmp/with space"
 cp -R "$here" "$spaced"
 printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"%s/hook.sh Stop"}]}]}}\n' "$spaced" > "$CLAUDE_SETTINGS"
 CLAUDE_BIN="$tmp/no-such-claude" sh "$spaced/install.sh" >/dev/null 2>&1 || fail "install from a folder with a space exited non-zero"
-cmd="$(python3 -c 'import json,sys; print([h["command"] for e in json.load(open(sys.argv[1]))["hooks"]["SessionStart"] for h in e["hooks"]][0])' "$CLAUDE_SETTINGS")"
+cmd="$(jq -r '[.hooks.SessionStart[].hooks[].command][0]' "$CLAUDE_SETTINGS")"
 : > "$FAKE_CLAWEE_LOG"
 start_event startup | CLAUDE_PROJECT_DIR="$tmp/proj" sh -c "$cmd" || fail "installed command from a folder with a space failed: $cmd"
 [ "$(cat "$FAKE_CLAWEE_LOG")" = "$report" ] || fail "installed command from a folder with a space did not report: $(cat "$FAKE_CLAWEE_LOG")"
 CLAUDE_BIN="$tmp/no-such-claude" sh "$spaced/uninstall.sh" >/dev/null 2>&1 || fail "uninstall from a folder with a space exited non-zero"
-[ "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])))' "$CLAUDE_SETTINGS")" = "{}" ] || fail "uninstall left quoted or legacy hooks: $(cat "$CLAUDE_SETTINGS")"
+[ "$(jq -c . "$CLAUDE_SETTINGS")" = "{}" ] || fail "uninstall left quoted or legacy hooks: $(cat "$CLAUDE_SETTINGS")"
+
+sed "s|@DIR@|$spaced|g" "$root/tools/testdata/claude-code-settings.json" > "$CLAUDE_SETTINGS"
+cp "$CLAUDE_SETTINGS" "$tmp/fixture.json"
+CLAUDE_BIN="$tmp/no-such-claude" sh "$spaced/install.sh" >/dev/null 2>&1 || fail "install over a python-era settings file exited non-zero"
+cmp -s "$CLAUDE_SETTINGS" "$tmp/fixture.json" || fail "install over a python-era settings file changed it: $(cat "$CLAUDE_SETTINGS")"
+CLAUDE_BIN="$tmp/no-such-claude" sh "$spaced/uninstall.sh" >/dev/null 2>&1 || fail "uninstall of a python-era settings file exited non-zero"
+jq -e '. == {"model": "opus", "hooks": {"Notification": [{"hooks": [{"type": "command", "command": "/opt/mine notify"}]}]}}' "$CLAUDE_SETTINGS" >/dev/null || fail "uninstall did not remove the python-era hooks only: $(cat "$CLAUDE_SETTINGS")"
+only_mine='. == {"model": "opus", "hooks": {"Notification": [{"hooks": [{"type": "command", "command": "/opt/mine notify"}]}]}}'
+utf8="$(locale -a 2>/dev/null | grep -i -m1 'utf-*8$')" || fail "no UTF-8 locale to test quoting under"
+accent="$tmp/é/claude-code"
+mkdir -p "$tmp/é"
+cp -R "$here" "$accent"
+sed "s|@DIR@|$accent|g" "$root/tools/testdata/claude-code-settings.json" > "$CLAUDE_SETTINGS"
+cp "$CLAUDE_SETTINGS" "$tmp/fixture.json"
+LC_ALL="$utf8" CLAUDE_BIN="$tmp/no-such-claude" sh "$accent/install.sh" >/dev/null 2>&1 || fail "install from a non-ASCII path exited non-zero"
+cmp -s "$CLAUDE_SETTINGS" "$tmp/fixture.json" || fail "install from a non-ASCII path did not keep the quoted python-era hooks: $(cat "$CLAUDE_SETTINGS")"
+LC_ALL="$utf8" CLAUDE_BIN="$tmp/no-such-claude" sh "$accent/uninstall.sh" >/dev/null 2>&1 || fail "uninstall from a non-ASCII path exited non-zero"
+jq -e "$only_mine" "$CLAUDE_SETTINGS" >/dev/null || fail "uninstall from a non-ASCII path left hooks: $(cat "$CLAUDE_SETTINGS")"
+sed -e "s|'@DIR@/hook.sh'|@DIR@/hook.sh|" -e "s|@DIR@|$spaced|g" "$root/tools/testdata/claude-code-settings.json" > "$CLAUDE_SETTINGS"
+CLAUDE_BIN="$tmp/no-such-claude" sh "$spaced/uninstall.sh" >/dev/null 2>&1 || fail "uninstall of unquoted python-era hooks exited non-zero"
+jq -e "$only_mine" "$CLAUDE_SETTINGS" >/dev/null || fail "uninstall left unquoted python-era hooks: $(cat "$CLAUDE_SETTINGS")"
+sed -e "s|'@DIR@/hook.sh'|@DIR@/hook.sh|" -e "s|@DIR@|$spaced|g" "$root/tools/testdata/claude-code-settings.json" > "$CLAUDE_SETTINGS"
+sed "s|@DIR@|$spaced|g" "$root/tools/testdata/claude-code-settings.json" > "$tmp/fixture.json"
+CLAUDE_BIN="$tmp/no-such-claude" sh "$spaced/install.sh" >/dev/null 2>&1 || fail "install over unquoted python-era hooks exited non-zero"
+cmp -s "$CLAUDE_SETTINGS" "$tmp/fixture.json" || fail "install over unquoted python-era hooks did not leave one quoted hook per event: $(cat "$CLAUDE_SETTINGS")"
+printf '{"model":"x"}\n' > "$tmp/real.json"
+chmod 600 "$tmp/real.json"
+ln -s "$tmp/real.json" "$tmp/link.json"
+CLAUDE_SETTINGS="$tmp/link.json" CLAUDE_BIN="$tmp/no-such-claude" sh "$here/install.sh" >/dev/null 2>&1 || fail "install through a symlink exited non-zero"
+[ -L "$tmp/link.json" ] && jq -e '.hooks | length == 5' "$tmp/real.json" >/dev/null || fail "install replaced the settings symlink"
+[ "$(ls -l "$tmp/real.json" | cut -c1-10)" = "-rw-------" ] || fail "install changed the settings mode: $(ls -l "$tmp/real.json")"
+CLAUDE_SETTINGS="$tmp/link.json" CLAUDE_BIN="$tmp/no-such-claude" sh "$here/uninstall.sh" >/dev/null 2>&1 || fail "uninstall through a symlink exited non-zero"
+[ -L "$tmp/link.json" ] && jq -e '. == {"model": "x"}' "$tmp/real.json" >/dev/null || fail "uninstall replaced the settings symlink"
+[ "$(ls -l "$tmp/real.json" | cut -c1-10)" = "-rw-------" ] || fail "uninstall changed the settings mode"
+printf 'not json\n' > "$tmp/real.json"
+CLAUDE_SETTINGS="$tmp/link.json" CLAUDE_BIN="$tmp/no-such-claude" sh "$here/install.sh" >/dev/null 2>&1 && fail "install over non-JSON settings succeeded"
+[ "$(cat "$tmp/real.json")" = "not json" ] && [ -L "$tmp/link.json" ] || fail "install over non-JSON settings changed them"
+
+nojq="$(sh "$root/tools/path_without.sh" "$tmp/nojq" jq)"
+: > "$FAKE_CLAWEE_LOG"
+printf '{"notification_type":"permission_prompt","message":"x"}' | PATH="$nojq" sh "$here/hook.sh" Notification || fail "Notification without jq exited non-zero"
+start_event startup | PATH="$nojq" CLAUDE_PROJECT_DIR="$tmp/proj" sh "$here/hook.sh" SessionStart || fail "SessionStart without jq exited non-zero"
+end_event logout | PATH="$nojq" sh "$here/hook.sh" SessionEnd || fail "SessionEnd without jq exited non-zero"
+sleep 0.5
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID question" ] || fail "hooks without jq did not degrade: $(cat "$FAKE_CLAWEE_LOG")"
+printf '{"model":"x"}\n' > "$CLAUDE_SETTINGS"
+cp "$CLAUDE_SETTINGS" "$tmp/original.json"
+rm -f "$CLAUDE_SETTINGS.clawee-bak" "$CLAUDE_SETTINGS.clawee-mcp"
+rm -rf "$tmp/home/.clawee"
+: > "$FAKE_CLAUDE_LOG"
+if out="$(PATH="$nojq" sh "$here/install.sh" 2>&1 >/dev/null)"; then fail "install ran without jq"; fi
+case "$out" in *"jq is required"*) ;; *) fail "install without jq did not say jq is required: $out" ;; esac
+cmp -s "$CLAUDE_SETTINGS" "$tmp/original.json" || fail "install without jq changed the settings"
+[ ! -e "$CLAUDE_SETTINGS.clawee-bak" ] && [ ! -e "$tmp/home/.clawee" ] && [ ! -s "$FAKE_CLAUDE_LOG" ] || fail "install without jq touched files or ran claude"
+sh "$here/install.sh" >/dev/null 2>&1 || fail "install for the jq-less uninstall failed"
+cp "$CLAUDE_SETTINGS" "$tmp/installed.json"
+: > "$FAKE_CLAUDE_LOG"
+if out="$(PATH="$nojq" sh "$here/uninstall.sh" 2>&1 >/dev/null)"; then fail "uninstall ran without jq"; fi
+case "$out" in *"jq is required"*) ;; *) fail "uninstall without jq did not say jq is required: $out" ;; esac
+cmp -s "$CLAUDE_SETTINGS" "$tmp/installed.json" || fail "uninstall without jq changed the settings"
+[ -e "$CLAUDE_SETTINGS.clawee-mcp" ] && [ -e "$tmp/home/.clawee/pty-prompt/claude-code.json" ] && [ ! -s "$FAKE_CLAUDE_LOG" ] || fail "uninstall without jq touched files or ran claude"
+sh "$here/uninstall.sh" >/dev/null 2>&1 || fail "uninstall after the jq-less run failed"
+rm -rf "$tmp/home/.clawee"
+
+: > "$FAKE_CLAWEE_LOG"
+CLAUDE_PROJECT_DIR="$tmp/proj" sh "$here/hook.sh" SessionStart </dev/null || fail "SessionStart on empty stdin exited non-zero"
+sh "$here/hook.sh" SessionEnd </dev/null || fail "SessionEnd on empty stdin exited non-zero"
+printf '[1]' | CLAUDE_PROJECT_DIR="$tmp/proj" sh "$here/hook.sh" SessionStart || fail "array event exited non-zero"
+[ ! -s "$FAKE_CLAWEE_LOG" ] || fail "hook reported on an empty or non-object event: $(cat "$FAKE_CLAWEE_LOG")"
+printf '{"notification_type":"permission_prompt","message":"  Allow \\u00e9t\\u00e9\\nnow?  "}' | sh "$here/hook.sh" Notification
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID permission Allow été now?" ] || fail "non-ASCII notification not passed through: $(cat "$FAKE_CLAWEE_LOG")"
+: > "$FAKE_CLAWEE_LOG"
+long="$(printf '%0300d' 0)"
+printf '{"notification_type":"idle_prompt","message":"%s"}' "$long" | sh "$here/hook.sh" Notification
+[ "$(cat "$FAKE_CLAWEE_LOG")" = "sessions signal /$CLAWEE_SID question $(printf '%0200d' 0)" ] || fail "notification text not cut to 200: $(cat "$FAKE_CLAWEE_LOG")"
+
+mkdir -p "$tmp/hang2"
+printf '#!/bin/sh\ncase "$*" in *harness*) sleep 60 & echo $! > "$FAKE_CHILD_PID"; wait ;; esac\n' > "$tmp/hang2/clawee"
+chmod +x "$tmp/hang2/clawee"
+rm -f "$tmp/start-child.pid"
+began="$(date +%s)"
+start_event startup | FAKE_CHILD_PID="$tmp/start-child.pid" CLAWEE_BIN="$tmp/hang2/clawee" CLAUDE_PROJECT_DIR="$tmp/proj" sh "$here/hook.sh" SessionStart || fail "SessionStart with a hung clawee exited non-zero"
+[ $(( $(date +%s) - began )) -le 25 ] || fail "SessionStart waited past its limit on a hung clawee"
+sleep 1
+[ -s "$tmp/start-child.pid" ] && ! kill -0 "$(cat "$tmp/start-child.pid")" 2>/dev/null || fail "SessionStart left the hung clawee's child running"
 
 export FAKE_CLAWEE_LOG
 helpfile="$tmp/signal-help.txt"
