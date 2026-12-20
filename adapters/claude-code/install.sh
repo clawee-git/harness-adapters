@@ -1,45 +1,42 @@
 #!/bin/sh
 set -eu
+command -v jq >/dev/null 2>&1 || { echo "jq is required: install jq, then run install.sh again" >&2; exit 1; }
 dir="$(cd "$(dirname "$0")" && pwd)"
 settings="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
-python3 - "$settings" .claude/settings.json .claude/settings.local.json <<'PY'
-import json, sys
-for path in sys.argv[1:]:
-    try:
-        with open(path) as f:
-            enabled = (json.load(f) or {}).get("enabledPlugins") or {}
-    except Exception:
-        continue
-    on = sorted(k for k, v in enabled.items() if v is True and k.split("@")[0] == "clawee")
-    if on:
-        print(f"the clawee plugin is enabled in {path} ({', '.join(on)}): it already carries these hooks and the MCP server; install.sh not run", file=sys.stderr)
-        sys.exit(1)
-print("note: managed settings and other projects' .claude/ settings are not checked for the clawee plugin", file=sys.stderr)
-PY
+
+shquote() {
+  case "$1" in
+    "") printf "''" ;;
+    *[!A-Za-z0-9_@%+=:,./-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+for path in "$settings" .claude/settings.json .claude/settings.local.json; do
+  on="$(jq -r '[(. // {}) | (.enabledPlugins // {}) | to_entries[] | select(.value == true and (.key | split("@")[0]) == "clawee") | .key] | sort | join(", ")' "$path" 2>/dev/null)" || continue
+  if [ -n "$on" ]; then
+    echo "the clawee plugin is enabled in $path ($on): it already carries these hooks and the MCP server; install.sh not run" >&2
+    exit 1
+  fi
+done
+echo "note: managed settings and other projects' .claude/ settings are not checked for the clawee plugin" >&2
 mkdir -p "$(dirname "$settings")"
 [ -f "$settings" ] || printf '{}\n' > "$settings"
 cp -n "$settings" "$settings.clawee-bak" 2>/dev/null || true
-python3 - "$settings" "$dir" <<'PY'
-import json, shlex, sys
-path, adir = sys.argv[1], sys.argv[2]
-with open(path) as f:
-    cfg = json.load(f) or {}
-hooks = cfg.setdefault("hooks", {})
-for event in ("Notification", "Stop", "UserPromptSubmit", "SessionStart", "SessionEnd"):
-    cmd = f"{shlex.quote(adir + '/hook.sh')} {event}"
-    legacy = f"{adir}/hook.sh {event}"
-    entries = hooks.setdefault(event, [])
-    for h in (h for e in entries for h in e.get("hooks", [])):
-        if h.get("command") == legacy:
-            h["command"] = cmd
-    present = any(h.get("command") == cmd for e in entries for h in e.get("hooks", []))
-    if not present:
-        entries.append({"hooks": [{"type": "command", "command": cmd}]})
-with open(path, "w") as f:
-    json.dump(cfg, f, indent=2)
-    f.write("\n")
-print(f"clawee hooks installed into {path}")
-PY
+next="$settings.clawee-tmp.$$"
+if ! jq --arg q "$(shquote "$dir/hook.sh")" --arg l "$dir/hook.sh" '
+  reduce ("Notification", "Stop", "UserPromptSubmit", "SessionStart", "SessionEnd") as $ev (. // {};
+    ($q + " " + $ev) as $cmd | ($l + " " + $ev) as $legacy
+    | .hooks[$ev] = ((.hooks[$ev] // [])
+      | map(if has("hooks") then .hooks |= map(if .command == $legacy then .command = $cmd else . end) else . end))
+    | if any(.hooks[$ev][] | (.hooks // [])[]; .command == $cmd) then .
+      else .hooks[$ev] += [{hooks: [{type: "command", command: $cmd}]}] end)
+' "$settings" > "$next"; then
+  rm -f "$next"
+  exit 1
+fi
+mv "$next" "$settings"
+echo "clawee hooks installed into $settings"
 sh "$dir/pty-prompt.sh" install
 claude="${CLAUDE_BIN:-claude}"
 marker="$settings.clawee-mcp"
