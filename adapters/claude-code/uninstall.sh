@@ -7,7 +7,7 @@ settings="${CLAUDE_SETTINGS:-$HOME/.claude/settings.json}"
 shquote() {
   case "$1" in
     "") printf "''" ;;
-    *[!A-Za-z0-9_@%+=:,./-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")" ;;
+    *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@%+=:,./-]*) printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\"'\"'/g")" ;;
     *) printf '%s' "$1" ;;
   esac
 }
