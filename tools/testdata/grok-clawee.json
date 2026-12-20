@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'@DIR@/hook.sh' SessionStart",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "'@DIR@/hook.sh' SessionEnd",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}
