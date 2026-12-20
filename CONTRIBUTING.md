@@ -19,7 +19,7 @@ Rules every adapter follows:
    conservatively: when in doubt, `question`.
 3. **No secrets, no network of its own.** The adapter talks to `clawee` and
    nothing else.
-4. **POSIX sh + python3 (stdlib) at most.** Anything the gateway host may not
+4. **POSIX sh + jq at most.** Anything the gateway host may not
    have is a dependency the README must state.
 5. **A smoke test that needs no daemon.** `tools/fake-clawee.sh` stands in for
    the clawee cli: copy it as `clawee` into a directory first on `PATH`. It

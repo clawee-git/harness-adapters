@@ -117,9 +117,10 @@ which claweed sets in every session's shell, is unset), with no `clawee` on
 `PATH`, or on a failed signal, Claude Code sees nothing. `CLAWEE_BIN`
 overrides the path of the clawee cli.
 
-A `Notification` payload is parsed with python3's `json` module, the one
-parser every gateway host has. A missing or malformed payload still signals a
-`question`.
+A `Notification` payload is parsed with `jq`. A missing or malformed payload, or
+no `jq` on `PATH`, still signals a `question` (without text); `SessionStart` and
+`SessionEnd` then report nothing. `install.sh` and `uninstall.sh` need `jq` and
+refuse, touching nothing, without it.
 
 ## Test
 
