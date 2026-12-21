@@ -1,6 +1,6 @@
 # harness-adapters — clawee attention adapters
 
-- Repo: `clawee-git/harness-adapters` (PUBLIC, MIT) · shell + python3 (stdlib)
+- Repo: `clawee-git/harness-adapters` (PUBLIC, MIT) · shell + jq
   only, no Go module · `code/main` is the primary clone on `main`; `code/dev`
   is a permanent linked worktree on `dev`; effort worktrees live under
   `code/.worktrees/<branch>` · `gh.account = clawee-git` (call gh via `ghp`,

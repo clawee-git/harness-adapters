@@ -66,6 +66,9 @@ Codex and Grok report their conversation for crash resume through
 
 - clawee cli ≥ the session-viewers release (`clawee sessions signal` exists),
   installed on the gateway host, paired to its local claweed.
+- `jq` on the gateway host: every adapter's `install.sh` and `uninstall.sh`
+  refuse without it ("jq is required"), and the hooks parse their event with it
+  (without it they degrade: no notification text, no session report).
 - claweed ≥ 0.3.3 on that host (it exports `CLAWEE_SID` into every session's
   shell and serves `session.signal`).
 - For messages: a clawee cli with `clawee mcp` and `clawee message`, and a

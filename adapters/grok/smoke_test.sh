@@ -57,17 +57,7 @@ printf '{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"/opt/mine"}]}]}
 cp "$HOME/.grok/hooks/mine.json" "$tmp/mine.json"
 sh "$here/install.sh" >/dev/null || fail "install exited non-zero"
 sh "$here/install.sh" >/dev/null || fail "second install exited non-zero"
-python3 - "$file" "$here" <<'PY' || fail "install did not write the clawee hook file"
-import json, sys
-cfg = json.load(open(sys.argv[1])); d = sys.argv[2]
-hooks = cfg["hooks"]
-assert sorted(hooks) == ["SessionEnd", "SessionStart"], hooks
-for ev in hooks:
-    hs = [h for e in hooks[ev] for h in e["hooks"]]
-    assert [h["command"] for h in hs] == [f"{d}/hook.sh {ev}"], hs
-end = hooks["SessionEnd"][0]["hooks"][0]
-assert end["timeout"] >= 10, end
-PY
+jq -e --arg d "$here" '(.hooks | keys) == ["SessionEnd", "SessionStart"] and all(.hooks | to_entries[]; [.value[].hooks[].command] == [$d + "/hook.sh " + .key]) and .hooks.SessionEnd[0].hooks[0].timeout >= 10' "$file" >/dev/null || fail "install did not write the clawee hook file"
 cmp -s "$HOME/.grok/hooks/mine.json" "$tmp/mine.json" || fail "install touched another hook file"
 sh "$here/uninstall.sh" >/dev/null || fail "uninstall exited non-zero"
 sh "$here/uninstall.sh" >/dev/null || fail "second uninstall exited non-zero"
@@ -88,12 +78,77 @@ mkdir -p "$tmp/with space"
 cp -R "$here" "$spaced"
 printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"%s/hook.sh SessionStart"}]}],"SessionEnd":[{"hooks":[{"type":"command","command":"%s/hook.sh SessionEnd"}]}]}}\n' "$spaced" "$spaced" > "$file"
 sh "$spaced/install.sh" >/dev/null || fail "install over its own legacy file exited non-zero"
-cmd="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hooks"]["SessionStart"][0]["hooks"][0]["command"])' "$file")"
+cmd="$(jq -r '.hooks.SessionStart[0].hooks[0].command' "$file")"
 : > "$FAKE_CLAWEE_LOG"
 start_event new | sh -c "$cmd" || fail "installed command from a folder with a space failed: $cmd"
 [ "$(cat "$FAKE_CLAWEE_LOG")" = "$report" ] || fail "installed command from a folder with a space did not report: $(cat "$FAKE_CLAWEE_LOG")"
 sh "$spaced/uninstall.sh" >/dev/null || fail "uninstall from a folder with a space exited non-zero"
 [ ! -e "$file" ] || fail "uninstall left the quoted hook file"
+sed "s|@DIR@|$spaced|g" "$root/tools/testdata/grok-clawee.json" > "$file"
+cp "$file" "$tmp/fixture.json"
+sh "$spaced/install.sh" >/dev/null || fail "install over a python-era clawee.json exited non-zero"
+cmp -s "$file" "$tmp/fixture.json" || fail "install over a python-era clawee.json changed it: $(cat "$file")"
+sh "$spaced/uninstall.sh" >/dev/null || fail "uninstall of a python-era clawee.json exited non-zero"
+[ ! -e "$file" ] || fail "uninstall left a python-era clawee.json"
+utf8="$(locale -a 2>/dev/null | grep -i -m1 'utf-*8$')" || fail "no UTF-8 locale to test quoting under"
+accent="$tmp/é/grok"
+mkdir -p "$tmp/é"
+cp -R "$here" "$accent"
+sed "s|@DIR@|$accent|g" "$root/tools/testdata/grok-clawee.json" > "$file"
+cp "$file" "$tmp/fixture.json"
+LC_ALL="$utf8" sh "$accent/install.sh" >/dev/null 2>&1 || fail "install over a quoted non-ASCII python-era file was refused"
+cmp -s "$file" "$tmp/fixture.json" || fail "install from a non-ASCII path changed the quoted python-era file: $(cat "$file")"
+LC_ALL="$utf8" sh "$accent/uninstall.sh" >/dev/null 2>&1 || fail "uninstall from a non-ASCII path exited non-zero"
+[ ! -e "$file" ] || fail "uninstall from a non-ASCII path did not recognise its quoted file"
+sed -e "s|'@DIR@/hook.sh'|@DIR@/hook.sh|" -e "s|@DIR@|$spaced|g" "$root/tools/testdata/grok-clawee.json" > "$file"
+sh "$spaced/uninstall.sh" >/dev/null 2>&1 || fail "uninstall of an unquoted python-era file exited non-zero"
+[ ! -e "$file" ] || fail "uninstall did not recognise an unquoted python-era file"
+sed -e "s|'@DIR@/hook.sh'|@DIR@/hook.sh|" -e "s|@DIR@|$spaced|g" "$root/tools/testdata/grok-clawee.json" > "$file"
+sh "$spaced/install.sh" >/dev/null 2>&1 || fail "install over an unquoted python-era file was refused"
+sed "s|@DIR@|$spaced|g" "$root/tools/testdata/grok-clawee.json" > "$tmp/fixture.json"
+cmp -s "$file" "$tmp/fixture.json" || fail "install over an unquoted python-era file did not write the quoted form: $(cat "$file")"
+chmod 600 "$file"
+mv "$file" "$tmp/real.json"
+ln -s "$tmp/real.json" "$file"
+sh "$spaced/install.sh" >/dev/null 2>&1 || fail "install through a symlink exited non-zero"
+[ -L "$file" ] && cmp -s "$tmp/real.json" "$tmp/fixture.json" || fail "install replaced the clawee.json symlink"
+[ "$(ls -l "$tmp/real.json" | cut -c1-10)" = "-rw-------" ] || fail "install changed the clawee.json mode"
+rm -f "$file" "$tmp/real.json"
+printf '{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"%s/hook.sh SessionStart"}]}]}}\n' "$spaced" > "$file"
+cp "$file" "$tmp/foreign.json"
+sh "$spaced/uninstall.sh" >/dev/null 2>&1 || fail "uninstall of a half file exited non-zero"
+cmp -s "$file" "$tmp/foreign.json" || fail "uninstall removed a file with only one of its hooks"
+printf 'not json' > "$file"
+sh "$spaced/uninstall.sh" >/dev/null 2>&1 || fail "uninstall of a non-JSON file exited non-zero"
+[ -f "$file" ] || fail "uninstall removed a non-JSON clawee.json"
+rm -f "$file"
+
+nojq="$(sh "$root/tools/path_without.sh" "$tmp/nojq" jq)"
+: > "$FAKE_CLAWEE_LOG"
+start_event new | PATH="$nojq" sh "$here/hook.sh" SessionStart || fail "SessionStart without jq exited non-zero"
+printf '{"reason":"exit"}' | PATH="$nojq" sh "$here/hook.sh" SessionEnd || fail "SessionEnd without jq exited non-zero"
+[ ! -s "$FAKE_CLAWEE_LOG" ] || fail "hook without jq reported: $(cat "$FAKE_CLAWEE_LOG")"
+if out="$(PATH="$nojq" sh "$here/install.sh" 2>&1 >/dev/null)"; then fail "install ran without jq"; fi
+case "$out" in *"jq is required"*) ;; *) fail "install without jq did not say jq is required: $out" ;; esac
+[ ! -e "$file" ] || fail "install without jq wrote the hook file"
+sh "$here/install.sh" >/dev/null || fail "install for the jq-less uninstall failed"
+if out="$(PATH="$nojq" sh "$here/uninstall.sh" 2>&1 >/dev/null)"; then fail "uninstall ran without jq"; fi
+case "$out" in *"jq is required"*) ;; *) fail "uninstall without jq did not say jq is required: $out" ;; esac
+[ -f "$file" ] || fail "uninstall without jq removed the hook file"
+sh "$here/uninstall.sh" >/dev/null || fail "uninstall after the jq-less run failed"
+
+: > "$FAKE_CLAWEE_LOG"
+sh "$here/hook.sh" SessionStart </dev/null || fail "empty stdin exited non-zero"
+printf '[1]' | sh "$here/hook.sh" SessionStart || fail "array event exited non-zero"
+[ ! -s "$FAKE_CLAWEE_LOG" ] || fail "hook reported on an empty or non-object event: $(cat "$FAKE_CLAWEE_LOG")"
+mkdir -p "$tmp/hang"
+printf '#!/bin/sh\ncase "$*" in *harness*) sleep 60 & echo $! > "$FAKE_CHILD_PID"; wait ;; esac\n' > "$tmp/hang/clawee"
+chmod +x "$tmp/hang/clawee"
+began="$(date +%s)"
+start_event new | FAKE_CHILD_PID="$tmp/child.pid" CLAWEE_BIN="$tmp/hang/clawee" sh "$here/hook.sh" SessionStart || fail "hook with a hung clawee exited non-zero"
+[ $(( $(date +%s) - began )) -le 12 ] || fail "hook waited past its limit on a hung clawee"
+sleep 1
+[ -s "$tmp/child.pid" ] && ! kill -0 "$(cat "$tmp/child.pid")" 2>/dev/null || fail "hook left the hung clawee's child running"
 
 export GROK_HOME="$tmp/grokhome"
 sh "$here/install.sh" >/dev/null || fail "install under GROK_HOME exited non-zero"
